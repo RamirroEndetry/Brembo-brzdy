@@ -92,6 +92,10 @@ export function createIntro({ world, getRig, fadeEl, captionEl }) {
       cuts = !video;
       if (video) fadeEl.style.opacity = 0;
     },
+    // true while the black hold or the playing film covers the whole screen
+    hidesScene() {
+      return hold || !cuts;
+    },
     // Fades to black, calls onBlack (swap the scene there) and stops.
     leave(onBlack) {
       if (!leaving) leaving = { t: 0, onBlack };

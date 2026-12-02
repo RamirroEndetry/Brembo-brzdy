@@ -12,7 +12,8 @@ import { createWorld, HUB } from './world.js';
 import { createTools } from './tools3d.js';
 import { createRig } from './rig.js';
 import { createIntro } from './intro.js';
-import { tween, tickTweens, wait, cancelAllTweens, Ease } from './tween.js';
+import { tween, tickTweens, tweensActive, wait, cancelAllTweens, Ease } from './tween.js';
+import { detectTier, rememberTier, createGovernor, TIERS } from './quality.js';
 import { audio } from './audio.js';
 import { ICONS } from './icons.js';
 import { TOOLS, VARIANTS, MODES, getProcedure, wrongToolMessage, LESSONS, LUBE_PLAN } from './procedures.js';
@@ -57,6 +58,8 @@ function setRig(mode, variant = state.variant) {
   if (!world) return;
   world.setCar(variant);
   rig = createRig({ world, mats, variant, mode });
+  world.tuneMaterials(world.scene);
+  world.touchShadows();
 }
 
 function steerTo(angle, dur = 0.9) {
@@ -801,7 +804,22 @@ async function boot() {
   $('lubeList').innerHTML = LUBE_PLAN.map((l) => `<li class="${l.ok ? '' : 'no'}"><i>${l.ok ? '✓' : '✕'}</i><b>${l.where}</b><span>${l.what}</span></li>`).join('');
 
   mats = createMaterials(brand);
-  world = createWorld(canvas, mats);
+  const detected = detectTier();
+  world = createWorld(canvas, mats, detected.tier);
+  console.info(`[kvalita] ${detected.tier}${detected.forced ? ' (vynuceno ?q=)' : ''}${detected.gpu ? ` – ${detected.gpu}` : ''}`);
+  const governor = createGovernor({
+    setScale: (k) => world.setScale(k),
+    canDowngrade: () => !detected.forced && world.tier !== 'low',
+    downgrade: () => {
+      const next = TIERS[TIERS.indexOf(world.tier) - 1];
+      world.applyTier(next);
+      rememberTier(next);
+      governor.reset(1);
+      console.info(`[kvalita] snížena na ${next}`);
+    },
+  });
+  // any click or key may move parts instantly (snaps, swaps); refresh the shadows for a moment
+  for (const ev of ['pointerup', 'keydown']) window.addEventListener(ev, () => world.touchShadows(30), { passive: true });
   tools = createTools(world.scene, mats);
   intro = createIntro({ world, getRig: () => rig, fadeEl: $('introFade'), captionEl: $('introCaption') });
   renderMenu();
@@ -811,16 +829,24 @@ async function boot() {
 
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const raw = (now - last) / 1000;
+    const dt = Math.min(0.05, raw);
     last = now;
     tickTweens(dt);
     if (state.phase === 'menu' && now - lastActivity > SAVER_AFTER) startIntro();
     if (state.phase === 'intro') intro.frame(dt);
     else if (state.phase === 'menu') menuCamera(now / 1000, dt);
     if (rig) rig.update();
+    // behind the full-screen intro film (or its black hold) the 3D scene is not visible at all
+    if (state.phase === 'intro' && intro.hidesScene()) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    if (tweensActive() || state.phase === 'intro') world.touchShadows();
     bindEvents.hover();
     updateMarkers();
     world.render();
+    governor.sample(raw);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -831,6 +857,7 @@ async function boot() {
   window.__app = {
     state,
     world,
+    get quality() { return world.tier; },
     get rig() { return rig; },
     get proc() { return proc; },
     startGame,

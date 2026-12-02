@@ -43,3 +43,6 @@ export const wait = (seconds) => tween(seconds, () => {}, Ease.linear);
 export function cancelAllTweens() {
   tweens.clear();
 }
+
+// true while anything is animating (used to skip redundant shadow-map updates)
+export const tweensActive = () => tweens.size > 0;

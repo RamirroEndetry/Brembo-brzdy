@@ -48,5 +48,15 @@ obecný generátor je v `src/carbody.js`.
 | `src/tools3d.js` | 3D nářadí a jeho animace |
 | `src/rig.js` | Rozmístění dílů na vozíku, přesuny dílů, brzdová hadice |
 | `src/main.js` | Průběh hry a uživatelské rozhraní |
+| `src/quality.js` | Úrovně grafické kvality a automatické přizpůsobení výkonu |
+
+## Výkon na slabším hardwaru
+
+Hra si sama zvolí úroveň kvality (`high` / `medium` / `low`) podle grafické karty a za běhu hlídá snímkovou frekvenci: když nestíhá, nejdřív sníží rozlišení vykreslování a pak případně přejde na nižší úroveň. Snížení si zapamatuje pro příští spuštění.
+
+- `?q=low`, `?q=medium`, `?q=high` – vynutí úroveň (např. `…/index.html?q=low` na slabém kiosku)
+- `?q=auto` – zapomene dřív zapamatované snížení a začne znovu automaticky
+
+Stíny se přepočítávají jen tehdy, když se něco hýbe, a během úvodního videa se 3D scéna vůbec nevykresluje.
 
 Utahovací momenty v textech jsou orientační. Před předáním klientovi je dobré je nechat odsouhlasit.

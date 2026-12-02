@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { SETTINGS } from './quality.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { M, box, cylY, cylZ, cylX, at, extrudeXY, polyShape, TAU } from './geo.js';
 import { tween, Ease } from './tween.js';
@@ -153,13 +154,15 @@ function buildGarage(mats) {
   return g;
 }
 
-export function createWorld(canvas, mats) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+export function createWorld(canvas, mats, tier = 'high') {
+  // MSAA can only be chosen when the context is created
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: SETTINGS[tier].antialias, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft is gone from three r18x
+  // shadows are re-rendered only while something moves (see touchShadows)
+  renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d10);
@@ -250,9 +253,62 @@ export function createWorld(canvas, mats) {
       set.add(wheel);
       scene.add(set);
       carSets[variant] = set;
+      tuneMaterials(set);
     }
     for (const [k, set] of Object.entries(carSets)) set.visible = k === variant;
+    touchShadows();
   }
+
+  // ---- quality tiers ----
+  let quality = SETTINGS[tier];
+  let shadowFrames = 2;
+  function touchShadows(frames = 2) {
+    shadowFrames = Math.max(shadowFrames, frames);
+  }
+  // clearcoat is an extra specular layer; dropping it gives a much cheaper shader
+  function tuneMaterials(root) {
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!m || !m.isMeshPhysicalMaterial) continue;
+        if (m.userData.cc0 === undefined) m.userData.cc0 = m.clearcoat;
+        m.clearcoat = quality.clearcoat ? m.userData.cc0 : 0;
+      }
+    });
+  }
+  function setShadowSize(light, size) {
+    if (light.shadow.mapSize.x === size) return;
+    light.shadow.mapSize.set(size, size);
+    if (light.shadow.map) {
+      light.shadow.map.dispose();
+      light.shadow.map = null;
+    }
+  }
+  let scale = 1;
+  function applyPixelRatio() {
+    const top = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio);
+    const bottom = Math.min(quality.minPixelRatio, top);
+    renderer.setPixelRatio(bottom + (top - bottom) * scale);
+  }
+  function applyTier(next) {
+    tier = next;
+    quality = SETTINGS[next];
+    setShadowSize(key, quality.shadowSize);
+    setShadowSize(work, quality.shadowSize);
+    const lightsChanged = work.castShadow !== quality.workShadow || archGlow.visible !== quality.extraLights;
+    work.castShadow = quality.workShadow;
+    archGlow.visible = accent.visible = quality.extraLights;
+    tuneMaterials(scene);
+    if (lightsChanged) {
+      scene.traverse((o) => {
+        if (o.isMesh) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) m.needsUpdate = true;
+      });
+    }
+    applyPixelRatio();
+    touchShadows();
+  }
+
+  applyTier(tier);
   setCar('standard');
   scene.updateMatrixWorld(true);
 
@@ -303,12 +359,27 @@ export function createWorld(canvas, mats) {
     setCar,
     resize,
     viewTo,
+    get tier() {
+      return tier;
+    },
+    applyTier,
+    // k in [0,1]: render resolution between the tier's minimum and maximum
+    setScale(k) {
+      scale = k;
+      applyPixelRatio();
+    },
+    tuneMaterials,
+    touchShadows,
     setInsets(v) {
       insets = { ...insets, ...v };
       resize();
     },
     render() {
       if (controls.enabled) controls.update();
+      if (shadowFrames > 0) {
+        renderer.shadowMap.needsUpdate = true;
+        shadowFrames--;
+      }
       renderer.render(scene, camera);
     },
   };

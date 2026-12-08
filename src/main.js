@@ -422,11 +422,14 @@ function toMenu() {
 const NO_INSETS = { left: 0, right: 0, top: 0, bottom: 0 };
 
 const SAVER_AFTER = 30000; // idle time in the menu before the intro comes back, ms
+// idle time in a game or on its result before the intro comes back, ms: visitors
+// walk away mid-repair and the next one should find the start screen
+const GAME_SAVER_AFTER = 120000;
 let lastActivity = 0;
 let introRun = 0; // bumped on every start, so stale timers and fades are ignored
 let introAbort = null; // drops the previous run's video listeners
 
-// Shown on load, from the "Spořič" buttons and after idling in the menu.
+// Shown on load, from the "Spořič" buttons and after idling in the menu or a game.
 function startIntro() {
   if (!world || !intro) return;
   const run = ++introRun;
@@ -833,7 +836,9 @@ async function boot() {
     const dt = Math.min(0.05, raw);
     last = now;
     tickTweens(dt);
-    if (state.phase === 'menu' && now - lastActivity > SAVER_AFTER) startIntro();
+    const idle = now - lastActivity;
+    if (state.phase === 'menu' && idle > SAVER_AFTER) startIntro();
+    else if ((state.phase === 'game' || state.phase === 'finish') && idle > GAME_SAVER_AFTER) startIntro();
     if (state.phase === 'intro') intro.frame(dt);
     else if (state.phase === 'menu') menuCamera(now / 1000, dt);
     if (rig) rig.update();
